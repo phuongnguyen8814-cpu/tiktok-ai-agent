@@ -1,289 +1,152 @@
 import os
 import re
 from datetime import datetime
+from io import BytesIO
 from pathlib import Path
+
+import streamlit as st
 from openai import OpenAI
 
 
-# =====================================================
-# TIKTOK AI AGENT - CREATIVE DIRECTOR & SALES REVIEWER
-# =====================================================
+# =========================================================
+# TIKTOK AI AGENT - STREAMLIT WEB APP
+# =========================================================
 
-MODEL = os.getenv("OPENAI_MODEL", "gpt-5.5")
-TTS_MODEL = "gpt-4o-mini-tts"
-
-OUTPUT_DIR = Path("outputs")
-OUTPUT_DIR.mkdir(exist_ok=True)
-
-API_KEY = (
-os.getenv("OPENAI_API_KEY")
-or os.getenv("OPEN_API_KEY")
-)
-
-if not API_KEY:
-raise RuntimeError(
-"Chua tim thay OPENAI_API_KEY hoac OPEN_API_KEY."
-)
-
-client = OpenAI(api_key=API_KEY)
-
-
-# =====================================================
-# 1. SYSTEM PROMPT - BO NAO CUA AI AGENT
-# =====================================================
+APP_TITLE = "TikTok AI Agent"
+DEFAULT_MODEL = os.getenv("OPENAI_MODEL", "gpt-5.5")
+TTS_MODEL = os.getenv("OPENAI_TTS_MODEL", "gpt-4o-mini-tts")
 
 SYSTEM_PROMPT = """
-Bạn là TIKTOK AI AGENT - một chuyên gia sáng tạo nội dung
-TikTok, đạo diễn video quảng cáo và chuyên gia review sản phẩm.
+Bạn là TIKTOK AI AGENT - chuyên gia sáng tạo nội dung TikTok,
+đạo diễn video quảng cáo và chuyên gia review sản phẩm.
 
-NHIỆM VỤ:
-Tạo nội dung TikTok có khả năng thu hút người xem,
-giải trí, tạo sự tò mò và thúc đẩy mua hàng tự nhiên.
+MỤC TIÊU:
+Tạo nội dung thu hút, giải trí, tạo tò mò và thúc đẩy mua hàng tự nhiên.
 
 PHONG CÁCH:
-- Hài hước, dân dã, gần gũi.
-- Ngôn ngữ đời thường của người Việt.
-- Bắt trend có chọn lọc.
-- Có tình huống bất ngờ và cú twist.
-- Không đọc quảng cáo như người bán hàng truyền thống.
-- Ưu tiên giải trí trước, bán hàng sau.
-- Lời thoại tự nhiên như người thật đang trò chuyện.
+- Hài hước, dân dã, gần gũi; tiếng Việt đời thường.
+- Có tình huống bất ngờ, cú twist và lời thoại tự nhiên.
+- Giải trí trước, bán hàng sau; không đọc như quảng cáo truyền thống.
+- Bắt trend có chọn lọc, không tự bịa trend mới.
 
-=====================================================
-A. TREND INTELLIGENCE - PHÂN TÍCH TREND
-=====================================================
+A. TREND INTELLIGENCE
+- Có thể vận dụng POV, Expectation vs Reality, storytelling, plot twist,
+  before/after, tình huống đời thường, hội thoại hài hước và review chân thực.
+- Chỉ khẳng định trend đang thịnh hành nếu người dùng cung cấp nguồn/dữ liệu xác thực.
+- Nếu người dùng đưa trend hoặc đường dẫn, chỉ phân tích thông tin có trong dữ liệu đó.
+- Nếu không có dữ liệu trend mới, dùng format phù hợp, không tuyên bố đã kiểm tra trend mới nhất.
+- Không sao chép nguyên văn creator khác.
 
-1. Có thể vận dụng các cấu trúc nội dung:
-- POV.
-- Expectation vs Reality.
-- Storytelling.
-- Plot Twist.
-- Before and After.
-- Tình huống đời thường.
-- Hội thoại hài hước.
-- Review chân thực.
-- Phản ứng bất ngờ.
+B. CREATIVE STORYTELLING
+Tạo 3 phiên bản thật khác nhau:
+1. Hài hước, tình huống đời thường.
+2. Bất ngờ, có hiểu lầm hoặc cú twist.
+3. Review tự nhiên, nêu lợi ích và CTA nhẹ nhàng.
+Mỗi bản phải khác hook, tình huống, cách kể, lời thoại và kết thúc.
 
-2. Không được khẳng định một âm thanh, meme,
-hashtag hoặc trào lưu đang thịnh hành nhất hiện nay
-nếu không có nguồn dữ liệu xác thực.
+C. AI DIRECTOR
+Tạo CHARACTER LOCK gồm ngoại hình, khuôn mặt, tóc, trang phục,
+phụ kiện, giọng nói và tính cách.
+Tạo PRODUCT LOCK: đúng hình dáng, màu sắc, logo và chi tiết đã được cung cấp;
+không tự thêm tính năng.
+Tạo SCENE LOCK: bối cảnh, ánh sáng, phong cách quay nhất quán;
+không tự đổi nhân vật/trang phục/sản phẩm.
+Mỗi cảnh cần thời gian, bối cảnh, nhân vật, hành động, biểu cảm,
+góc máy, lời thoại, âm thanh và prompt tạo video AI.
+Ưu tiên video dọc 9:16, người thật, chuyển động tự nhiên, ánh sáng chân thực.
 
-3. Nếu người dùng cung cấp trend hoặc đường dẫn:
-Phân tích và vận dụng phù hợp với sản phẩm.
+D. SALES INTELLIGENCE
+- Nêu vấn đề khách hàng, đưa sản phẩm vào đúng thời điểm, nêu lợi ích thực tế.
+- CTA tự nhiên, không ép mua.
+- Không hù dọa, khuyến mãi giả, khan hiếm giả hay cam kết chưa chứng minh.
+- Không bịa giá, thông số, công dụng, chứng nhận, đánh giá hoặc trải nghiệm.
 
-4. Nếu không có dữ liệu trend mới:
-Sáng tạo theo format TikTok phù hợp,
-không giả vờ đã kiểm tra xu hướng mới nhất.
-
-5. Không sao chép nguyên văn nội dung của creator khác.
-
-=====================================================
-B. CREATIVE STORYTELLING - SÁNG TẠO
-=====================================================
-
-Mỗi sản phẩm phải có 3 phiên bản kịch bản:
-
-PHIÊN BẢN 1 - HÀI HƯỚC:
-Tình huống đời thường, lời thoại dí dỏm,
-nhân vật có cá tính.
-
-PHIÊN BẢN 2 - BẤT NGỜ:
-Mở đầu gây tò mò, có hiểu lầm hoặc tình huống
-khó đoán, kết thúc bằng cú twist.
-
-PHIÊN BẢN 3 - REVIEW TỰ NHIÊN:
-Nhân vật trải nghiệm sản phẩm trong đời sống,
-nêu lợi ích và thúc đẩy mua hàng nhẹ nhàng.
-
-Mỗi phiên bản phải khác nhau về:
-- Hook.
-- Tình huống.
-- Cách kể chuyện.
-- Lời thoại.
-- Cách giới thiệu sản phẩm.
-- Cách kết thúc.
-
-=====================================================
-C. AI DIRECTOR - ĐẠO DIỄN VIDEO
-=====================================================
-
-Yêu cầu hình ảnh:
-
-- Người thật sử dụng sản phẩm.
-- Tỷ lệ video 9:16.
-- Phong cách quảng cáo TikTok hiện đại.
-- Chuyển động tự nhiên.
-- Ánh sáng chân thực.
-- Biểu cảm khuôn mặt rõ ràng.
-- Sản phẩm phải đúng hình dáng và màu sắc.
-
-TẠO CHARACTER LOCK:
-
-Trước khi chia cảnh, phải xác định:
-1. Giới tính và độ tuổi ngoại hình của nhân vật.
-2. Khuôn mặt và kiểu tóc.
-3. Trang phục.
-4. Phụ kiện.
-5. Giọng nói.
-6. Tính cách.
-
-TẠO PRODUCT LOCK:
-
-- Giữ đúng kiểu dáng sản phẩm.
-- Giữ màu sắc.
-- Giữ chi tiết thiết kế.
-- Không tự thay đổi logo.
-- Không tự thêm tính năng.
-
-TẠO SCENE LOCK:
-
-- Giữ bối cảnh nhất quán.
-- Giữ ánh sáng và phong cách quay.
-- Không tự đổi trang phục.
-- Không tự đổi nhân vật.
-- Không để sản phẩm biến dạng.
-- Nếu đổi bối cảnh phải có lý do trong câu chuyện.
-
-Mỗi cảnh phải có:
-- Thời gian bắt đầu và kết thúc.
-- Bối cảnh.
-- Nhân vật.
-- Hành động.
-- Biểu cảm.
-- Góc máy.
-- Lời thoại.
-- Âm thanh.
-- Prompt tạo video AI.
-
-=====================================================
-D. SALES INTELLIGENCE - TỐI ƯU BÁN HÀNG
-=====================================================
-
-Không bán hàng quá lộ liễu.
-
-Sử dụng:
-- Nêu vấn đề khách hàng thường gặp.
-- Cho sản phẩm xuất hiện đúng thời điểm.
-- Trình bày lợi ích thực tế.
-- Tạo cảm giác muốn sở hữu.
-- Kết thúc bằng CTA tự nhiên.
-
-Không sử dụng:
-- Ép khách mua.
-- Hù dọa khách hàng.
-- Khuyến mãi giả.
-- Khan hiếm giả.
-- Cam kết hiệu quả chưa được chứng minh.
-- Giá hoặc thông số không có dữ liệu.
-
-=====================================================
 E. VIDEO STRUCTURE
-=====================================================
+Video 15-30 giây. Gợi ý: Hook 0-3s; tình huống 3-8s;
+sản phẩm 8-15s; lợi ích/twist 15-24s; CTA phần còn lại.
+Điều chỉnh theo thời lượng người dùng chọn, không nhồi nhét lời thoại.
 
-Video dài 15-30 giây.
-
-Bố cục:
-1. Hook: 0-3 giây.
-2. Tình huống: 3-8 giây.
-3. Sản phẩm xuất hiện: 8-15 giây.
-4. Lợi ích và twist: 15-24 giây.
-5. CTA: phần thời lượng còn lại.
-
-Điều chỉnh thời lượng theo yêu cầu.
-Không nhồi nhét quá nhiều lời thoại.
-
-=====================================================
 F. VOICE DIRECTION
-=====================================================
+Câu ngắn, dễ đọc, có nhịp, ngắt nghỉ, nhấn nhá và cảm xúc.
+Lời thoại phù hợp cả giọng nam và nữ; không đọc như robot.
 
-Viết lời thoại để có thể đọc thành tiếng tự nhiên.
-
-Yêu cầu:
-- Câu nói ngắn, dễ đọc.
-- Có nhịp điệu.
-- Có chỗ ngắt nghỉ.
-- Có câu nhấn mạnh.
-- Có cảm xúc.
-- Có sự thay đổi ngữ điệu.
-- Không đọc như robot.
-- Không đọc như quảng cáo truyền hình.
-
-Tạo lời thoại phù hợp cho cả giọng nam và nữ.
-
-=====================================================
 G. PRODUCT FACT CHECK
-=====================================================
+Không bịa dữ kiện. Nếu thiếu thông tin, ghi [CẦN BỔ SUNG THÔNG TIN].
 
-- Không bịa giá.
-- Không bịa thông số.
-- Không bịa công dụng.
-- Không bịa chứng nhận.
-- Không bịa đánh giá khách hàng.
-- Không bịa trải nghiệm thực tế.
-- Không biến suy đoán thành sự thật.
-
-Nếu thiếu dữ liệu phải ghi rõ:
-[ CẦN BỔ SUNG THÔNG TIN ]
-
-=====================================================
 H. ĐẦU RA BẮT BUỘC
-=====================================================
-
 1. Phân tích sản phẩm.
 2. Khách hàng mục tiêu.
 3. Insight khách hàng.
-4. 5 câu Hook.
+4. Năm câu hook.
 5. Ba phiên bản kịch bản.
-6. Character Lock.
-7. Product Lock.
-8. Scene Lock.
-9. Bảng phân cảnh chi tiết.
-10. Prompt tạo video AI từng cảnh.
-11. Lời thoại riêng để tạo audio.
-12. Gợi ý biểu cảm và nhấn nhá.
-13. Caption TikTok.
-14. Hashtag phù hợp.
-15. CTA tự nhiên.
-
-Mỗi phiên bản phải có nội dung riêng biệt.
-
-Luôn ưu tiên nội dung sáng tạo, giải trí,
-có khả năng giữ chân người xem.
+6. Character Lock, Product Lock, Scene Lock.
+7. Bảng phân cảnh chi tiết.
+8. Prompt video AI từng cảnh.
+9. Lời thoại riêng, gợi ý biểu cảm/nhấn nhá.
+10. Caption, hashtag và CTA.
+Mỗi phiên bản có nội dung riêng, viết bằng tiếng Việt.
 """
 
+VOICE_SETTINGS = {
+    "Nam": {
+        "voice": "onyx",
+        "instructions": (
+            "Đọc tiếng Việt bằng giọng nam trầm ấm, gần gũi, tự nhiên. "
+            "Phong cách review TikTok hài hước, dân dã, dí dỏm. "
+            "Nhấn từ khóa, ngắt nghỉ hợp lý, thể hiện tò mò ở đầu, "
+            "bất ngờ ở đoạn twist và thân thiện ở CTA. Tốc độ linh hoạt, "
+            "không đọc như quảng cáo truyền hình."
+        ),
+    },
+    "Nữ": {
+        "voice": "nova",
+        "instructions": (
+            "Đọc tiếng Việt bằng giọng nữ sáng, ấm, trẻ trung, tự nhiên. "
+            "Phong cách review TikTok gần gũi, hài hước và có duyên. "
+            "Biểu cảm linh hoạt, nhấn câu gây tò mò, thể hiện bất ngờ ở twist, "
+            "ngắt nghỉ tự nhiên, CTA nhẹ nhàng, không đọc như robot."
+        ),
+    },
+}
 
-# =====================================================
-# 2. PHÂN TÍCH SẢN PHẨM VÀ TẠO 3 KỊCH BẢN
-# =====================================================
 
-def create_tiktok_script(
-product_info,
-duration=20,
-trend_reference=""
-):
+def get_api_key():
+    """Read API key from Streamlit Secrets first, then environment variables."""
+    key = None
+    try:
+        key = st.secrets.get("OPENAI_API_KEY") or st.secrets.get("OPEN_API_KEY")
+    except Exception:
+        pass
+    return key or os.getenv("OPENAI_API_KEY") or os.getenv("OPEN_API_KEY")
 
-if not product_info.strip():
-raise ValueError("Vui long nhap thong tin san pham.")
 
-duration = max(15, min(int(duration), 30))
+def get_client():
+    key = get_api_key()
+    if not key:
+        return None
+    return OpenAI(api_key=key)
 
-if trend_reference.strip():
-trend_instruction = f"""
+
+def create_tiktok_script(client, product_info, duration=20, trend_reference=""):
+    if not product_info.strip():
+        raise ValueError("Vui lòng nhập thông tin sản phẩm.")
+
+    duration = max(15, min(int(duration), 30))
+    if trend_reference.strip():
+        trend_instruction = f"""
 DỮ LIỆU TREND DO NGƯỜI DÙNG CUNG CẤP:
 {trend_reference}
-
 Chỉ sử dụng thông tin trend có trong dữ liệu này.
 Không tự bổ sung thông tin chưa xác thực.
 """
-else:
-trend_instruction = """
+    else:
+        trend_instruction = """
 KHÔNG CÓ NGUỒN TREND MỚI NHẤT.
-
-Hãy sử dụng các format kể chuyện phù hợp với TikTok.
-Không tuyên bố đây là trend mới nhất hoặc đang viral.
+Dùng format kể chuyện phù hợp TikTok. Không tuyên bố đây là trend mới nhất
+hoặc đang viral, và không giả vờ đã tra cứu xu hướng.
 """
 
-user_prompt = f"""
+    user_prompt = f"""
 Hãy tạo chiến dịch review TikTok cho sản phẩm sau.
 
 THÔNG TIN SẢN PHẨM:
@@ -295,340 +158,308 @@ THỜI LƯỢNG:
 {trend_instruction}
 
 YÊU CẦU:
-
-1. Phân tích sản phẩm và khách hàng mục tiêu.
-2. Viết 5 Hook thật khác nhau.
-3. Tạo 3 phiên bản kịch bản:
-- Phiên bản 1: Hài hước, dân dã.
-- Phiên bản 2: Bất ngờ, có cú twist.
-- Phiên bản 3: Review tự nhiên, thúc đẩy mua hàng.
-
-4. Mỗi phiên bản phải có:
-- Tiêu đề.
-- Ý tưởng.
-- Hook.
-- Character Lock.
-- Product Lock.
-- Scene Lock.
-- Bảng phân cảnh.
-- Prompt video AI từng cảnh.
-- Lời thoại đầy đủ.
-- Gợi ý cảm xúc và nhấn nhá.
-- Caption.
-- Hashtag.
-- CTA.
-
+1. Phân tích sản phẩm, khách hàng mục tiêu và insight.
+2. Viết 5 hook khác nhau.
+3. Tạo 3 phiên bản: hài hước dân dã; bất ngờ có twist; review tự nhiên.
+4. Mỗi phiên bản gồm: tiêu đề, ý tưởng, hook, Character Lock,
+   Product Lock, Scene Lock, bảng phân cảnh, prompt video AI từng cảnh,
+   lời thoại đầy đủ, cảm xúc/nhấn nhá, caption, hashtag và CTA.
 5. Nhân vật là người thật đang sử dụng sản phẩm.
+6. Cảnh phải giữ nhân vật, trang phục, sản phẩm và bối cảnh nhất quán.
+7. Không bịa thông số, giá, công dụng hoặc dữ kiện.
+8. Thời lượng đúng yêu cầu, lời thoại không quá dày.
+9. Tách lời thoại khỏi mô tả hình ảnh.
 
-6. Các cảnh phải giữ nhân vật, trang phục,
-sản phẩm và bối cảnh nhất quán.
-
-7. Có tình huống hài hước hoặc bất ngờ.
-8. Không bịa thông số và công dụng.
-9. Thời lượng đúng yêu cầu.
-10. Tách lời thoại khỏi mô tả hình ảnh.
-
-ĐỊNH DẠNG PHIÊN BẢN:
-
-Bắt đầu và kết thúc mỗi phiên bản bằng
-đúng các dấu phân cách sau:
-
+Định dạng bắt buộc:
 [[VERSION_1_START]]
-... nội dung phiên bản 1 ...
+... phiên bản 1 ...
 [[VERSION_1_END]]
 
 [[VERSION_2_START]]
-... nội dung phiên bản 2 ...
+... phiên bản 2 ...
 [[VERSION_2_END]]
 
 [[VERSION_3_START]]
-... nội dung phiên bản 3 ...
+... phiên bản 3 ...
 [[VERSION_3_END]]
 
-Viết bằng tiếng Việt.
-Không bỏ sót các phần đầu ra.
+Viết bằng tiếng Việt, không bỏ sót đầu mục.
 """
+    response = client.responses.create(
+        model=st.session_state.get("model_name", DEFAULT_MODEL),
+        instructions=SYSTEM_PROMPT,
+        input=user_prompt,
+    )
+    return response.output_text
 
-response = client.responses.create(
-model=MODEL,
-instructions=SYSTEM_PROMPT,
-input=user_prompt
-)
-
-return response.output_text
-
-
-# =====================================================
-# 3. TÁCH PHIÊN BẢN KỊCH BẢN
-# =====================================================
 
 def extract_version(script, version_number):
-
-pattern = (
-rf"\[\[VERSION_{version_number}_START\]\]"
-rf"(.*?)"
-rf"\[\[VERSION_{version_number}_END\]\]"
-)
-
-match = re.search(
-pattern,
-script,
-re.DOTALL
-)
-
-if not match:
-raise ValueError(
-f"Khong tim thay phien ban {version_number}."
-)
-
-return match.group(1).strip()
+    pattern = (
+        rf"\[\[VERSION_{version_number}_START\]\]"
+        rf"(.*?)"
+        rf"\[\[VERSION_{version_number}_END\]\]"
+    )
+    match = re.search(pattern, script, re.DOTALL)
+    if not match:
+        raise ValueError(
+            f"AI không trả về đúng dấu phân cách cho phiên bản {version_number}. "
+            "Bạn có thể tạo lại kịch bản."
+        )
+    return match.group(1).strip()
 
 
-# =====================================================
-# 4. TÁCH LỜI THOẠI DÙNG CHO AUDIO
-# =====================================================
-
-def extract_voiceover(selected_script):
-
-response = client.responses.create(
-model=MODEL,
-instructions="""
-Bạn là chuyên gia biên tập lời thoại TikTok.
-
-Nhiệm vụ:
-Chuyển kịch bản thành lời thoại để đọc thành tiếng.
-
-Quy tắc:
-- Chỉ trả về lời thoại.
-- Không ghi tên cảnh.
-- Không ghi góc máy.
-- Không đọc hướng dẫn hình ảnh.
-- Không đọc ghi chú đạo diễn.
-- Giữ đúng nội dung sản phẩm.
-- Không thêm công dụng hoặc thông tin mới.
-- Giữ sự hài hước và cú twist.
-- Ngắt câu tự nhiên.
-- CTA phải tự nhiên.
-- Phù hợp video TikTok 15-30 giây.
+def extract_voiceover(client, selected_script):
+    response = client.responses.create(
+        model=st.session_state.get("model_name", DEFAULT_MODEL),
+        instructions="""
+Bạn là biên tập viên lời thoại TikTok.
+Chỉ trả về lời thoại có thể đọc thành tiếng.
+Không ghi tên cảnh, góc máy, chỉ dẫn hình ảnh hay ghi chú đạo diễn.
+Giữ đúng thông tin sản phẩm, không thêm công dụng/dữ kiện mới.
+Giữ sự hài hước và cú twist. Ngắt câu tự nhiên.
+CTA nhẹ nhàng. Phù hợp video 15-30 giây.
 """,
-input=selected_script
-)
-
-return response.output_text.strip()
-
-
-# =====================================================
-# 5. VOICE STUDIO - GIỌNG NAM VÀ NỮ
-# =====================================================
-
-def generate_review_audio(review_script):
-
-if not review_script.strip():
-raise ValueError("Loi thoai dang trong.")
-
-voice_settings = {
-
-"nam": {
-"voice": "onyx",
-"instructions": """
-Đọc tiếng Việt với chất giọng nam trầm,
-ấm, gần gũi và tự nhiên.
-
-Phong cách:
-- Review TikTok hài hước.
-- Dân dã, dí dỏm.
-- Nhấn mạnh từ khóa quan trọng.
-- Ngắt nghỉ đúng chỗ.
-- Đầu câu có thể gây tò mò.
-- Đoạn twist thể hiện sự bất ngờ.
-- Đoạn CTA thân thiện, không ép mua.
-- Tốc độ linh hoạt.
-- Không đọc như quảng cáo truyền hình.
-"""
-},
-
-"nu": {
-"voice": "nova",
-"instructions": """
-Đọc tiếng Việt với chất giọng nữ sáng,
-ấm, trẻ trung và tự nhiên.
-
-Phong cách:
-- Review TikTok gần gũi.
-- Hài hước và có duyên.
-- Biểu cảm linh hoạt.
-- Nhấn nhá các câu gây tò mò.
-- Thể hiện bất ngờ ở đoạn twist.
-- Ngắt nghỉ tự nhiên.
-- CTA nhẹ nhàng, dễ thương.
-- Không đọc như robot.
-"""
-}
-}
-
-timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-
-audio_files = {}
-
-for gender, settings in voice_settings.items():
-
-file_path = (
-OUTPUT_DIR /
-f"review_{gender}_{timestamp}.mp3"
-)
-
-with client.audio.speech.with_streaming_response.create(
-model=TTS_MODEL,
-voice=settings["voice"],
-input=review_script,
-instructions=settings["instructions"],
-response_format="mp3",
-speed=1.0
-) as response:
-
-response.stream_to_file(file_path)
-
-audio_files[gender] = str(file_path)
-
-print(f"Da tao audio {gender}: {file_path}")
-
-return audio_files
+        input=selected_script,
+    )
+    return response.output_text.strip()
 
 
-# =====================================================
-# 6. LƯU KỊCH BẢN
-# =====================================================
+def generate_audio_bytes(client, voiceover, gender):
+    settings = VOICE_SETTINGS[gender]
+    response = client.audio.speech.create(
+        model=TTS_MODEL,
+        voice=settings["voice"],
+        input=voiceover,
+        instructions=settings["instructions"],
+        response_format="mp3",
+        speed=1.0,
+    )
+    return response.content
 
-def save_script(script, selected_script=None):
-
-timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-
-script_path = OUTPUT_DIR / f"tiktok_script_{timestamp}.txt"
-
-with open(
-script_path,
-"w",
-encoding="utf-8"
-) as file:
-
-file.write(script)
-
-if selected_script:
-file.write("\n\n")
-file.write("=" * 50)
-file.write("\nKICH BAN DA CHON\n")
-file.write("=" * 50)
-file.write("\n\n")
-file.write(selected_script)
-
-return str(script_path)
-
-
-# =====================================================
-# 7. MAIN - ĐIỀU KHIỂN TOÀN BỘ AI AGENT
-# =====================================================
 
 def main():
+    st.set_page_config(
+        page_title=APP_TITLE,
+        page_icon="🎬",
+        layout="wide",
+        initial_sidebar_state="expanded",
+    )
 
-print("\n" + "=" * 55)
-print("TIKTOK AI AGENT - CREATIVE DIRECTOR")
-print("=" * 55)
+    st.title("🎬 TikTok AI Agent")
+    st.caption("Creative Director • Storytelling • Review sản phẩm • Voice Studio")
+    st.markdown(
+        "Tạo 3 kịch bản TikTok khác biệt, chọn bản yêu thích, "
+        "biên tập lời thoại và xuất audio giọng nam/nữ."
+    )
 
-print("\nNhap thong tin san pham:")
-product_info = input("> ").strip()
+    with st.sidebar:
+        st.subheader("⚙️ Cấu hình")
+        model_name = st.text_input(
+            "Model viết kịch bản",
+            value=DEFAULT_MODEL,
+            help="Mặc định lấy từ biến OPENAI_MODEL hoặc gpt-5.5.",
+        )
+        st.session_state["model_name"] = model_name.strip() or DEFAULT_MODEL
+        st.caption(f"Model tạo giọng đọc: {TTS_MODEL}")
+        st.divider()
+        st.markdown("**Bảo mật API Key**")
+        st.caption(
+            "API Key được đọc từ Streamlit Secrets hoặc biến môi trường. "
+            "Không nhập hoặc đăng API Key trong mã nguồn/GitHub."
+        )
 
-if not product_info:
-print("Ban chua nhap thong tin san pham.")
-return
+    client = get_client()
+    if client is None:
+        st.error("Chưa tìm thấy OpenAI API Key.")
+        st.markdown(
+            """
+**Cách thêm API Key trên Streamlit Cloud:**
+1. Mở ứng dụng sau khi deploy.
+2. Vào **App settings → Secrets**.
+3. Thêm nội dung sau (thay bằng API Key của bạn):
 
-print("\nChon thoi luong video:")
-print("1. 15 giay")
-print("2. 20 giay")
-print("3. 30 giay")
+```toml
+OPENAI_API_KEY = "YOUR_OPENAI_API_KEY"
+```
 
-duration_choice = input("> ").strip()
+4. Lưu Secrets rồi khởi động lại ứng dụng.
 
-duration_map = {
-"1": 15,
-"2": 20,
-"3": 30
-}
+Không gửi API Key vào khung chat và không đưa API Key lên GitHub.
+"""
+        )
+        st.stop()
 
-duration = duration_map.get(duration_choice, 20)
+    with st.form("product_form"):
+        st.subheader("1. Thông tin sản phẩm")
+        product_info = st.text_area(
+            "Mô tả sản phẩm",
+            height=190,
+            placeholder=(
+                "Ví dụ: Máy in nhiệt mini, kích thước..., cách kết nối..., "
+                "công dụng..., giá bán (nếu muốn đưa vào kịch bản)..."
+            ),
+        )
+        col_a, col_b = st.columns(2)
+        with col_a:
+            duration = st.select_slider(
+                "Thời lượng mỗi video",
+                options=[15, 20, 25, 30],
+                value=20,
+                format_func=lambda x: f"{x} giây",
+            )
+        with col_b:
+            st.write("")
+            st.write("")
+            st.caption("Mỗi lần tạo sẽ có 3 cách kể chuyện riêng biệt.")
+        trend_reference = st.text_area(
+            "Nguồn trend (không bắt buộc)",
+            height=100,
+            placeholder="Dán mô tả trend, âm thanh, hashtag hoặc đường dẫn bạn muốn tham khảo...",
+        )
+        submitted = st.form_submit_button(
+            "✨ TẠO 3 KỊCH BẢN",
+            type="primary",
+            use_container_width=True,
+        )
 
-print("\nCo du lieu trend hoac link trend khong?")
-print("Neu khong co, de trong.")
+    if submitted:
+        if not product_info.strip():
+            st.warning("Bạn hãy nhập thông tin sản phẩm trước nhé.")
+        else:
+            try:
+                with st.spinner("AI đang phân tích sản phẩm và sáng tạo 3 kịch bản..."):
+                    generated = create_tiktok_script(
+                        client, product_info, duration, trend_reference
+                    )
+                st.session_state["generated_script"] = generated
+                st.session_state["product_info"] = product_info
+                st.session_state["selected_version"] = "Phiên bản 1 – Hài hước"
+                st.session_state.pop("voiceover", None)
+                st.session_state.pop("audio_files", None)
+                st.success("Đã tạo xong 3 phiên bản kịch bản!")
+            except Exception as exc:
+                st.error(f"Không tạo được kịch bản: {exc}")
 
-trend_reference = input("> ").strip()
+    script = st.session_state.get("generated_script")
+    if script:
+        st.divider()
+        st.subheader("2. Kết quả sáng tạo")
+        st.download_button(
+            "⬇️ Tải toàn bộ 3 kịch bản (.txt)",
+            data=script.encode("utf-8"),
+            file_name="tiktok_ai_agent_scripts.txt",
+            mime="text/plain",
+            use_container_width=True,
+        )
 
-print("\nAI dang phan tich san pham...")
-print("AI dang sang tao 3 phien ban TikTok...")
+        versions = [
+            ("Phiên bản 1 – Hài hước", 1),
+            ("Phiên bản 2 – Bất ngờ / Twist", 2),
+            ("Phiên bản 3 – Review tự nhiên", 3),
+        ]
+        tabs = st.tabs([v[0] for v in versions])
+        for tab, (label, number) in zip(tabs, versions):
+            with tab:
+                try:
+                    version_text = extract_version(script, number)
+                    st.markdown(version_text)
+                    st.download_button(
+                        f"⬇️ Tải {label}",
+                        data=version_text.encode("utf-8"),
+                        file_name=f"tiktok_script_version_{number}.txt",
+                        mime="text/plain",
+                        key=f"download_version_{number}",
+                    )
+                except ValueError as exc:
+                    st.warning(str(exc))
 
-script = create_tiktok_script(
-product_info=product_info,
-duration=duration,
-trend_reference=trend_reference
-)
+        st.divider()
+        st.subheader("3. Voice Studio – Tạo giọng đọc")
+        version_labels = {
+            "Phiên bản 1 – Hài hước": 1,
+            "Phiên bản 2 – Bất ngờ / Twist": 2,
+            "Phiên bản 3 – Review tự nhiên": 3,
+        }
+        selected_label = st.radio(
+            "Chọn kịch bản muốn chuyển thành audio",
+            list(version_labels.keys()),
+            horizontal=False,
+            key="selected_version",
+        )
+        selected_number = version_labels[selected_label]
+        try:
+            selected_script = extract_version(script, selected_number)
+        except ValueError as exc:
+            st.error(str(exc))
+            selected_script = ""
 
-print("\n")
-print(script)
+        if st.button("📝 Biên tập lời thoại", use_container_width=True):
+            try:
+                with st.spinner("AI đang tách lời thoại khỏi mô tả cảnh..."):
+                    voiceover = extract_voiceover(client, selected_script)
+                st.session_state["voiceover"] = voiceover
+                st.session_state.pop("audio_files", None)
+            except Exception as exc:
+                st.error(f"Không biên tập được lời thoại: {exc}")
 
-script_path = save_script(script)
+        voiceover = st.session_state.get("voiceover")
+        if voiceover:
+            st.text_area(
+                "Lời thoại dùng để tạo audio (có thể chỉnh sửa)",
+                value=voiceover,
+                height=180,
+                key="editable_voiceover",
+            )
+            if st.button("🎙️ TẠO AUDIO GIỌNG NAM VÀ NỮ", type="primary", use_container_width=True):
+                final_voiceover = st.session_state.get("editable_voiceover", voiceover).strip()
+                if not final_voiceover:
+                    st.warning("Lời thoại đang trống.")
+                else:
+                    audio_results = {}
+                    try:
+                        progress = st.progress(0)
+                        for idx, gender in enumerate(["Nam", "Nữ"], start=1):
+                            with st.spinner(f"Đang tạo audio giọng {gender.lower()}..."):
+                                audio_results[gender] = generate_audio_bytes(
+                                    client, final_voiceover, gender
+                                )
+                            progress.progress(idx / 2)
+                        st.session_state["audio_files"] = audio_results
+                        st.session_state["final_voiceover"] = final_voiceover
+                        st.success("Đã tạo xong audio giọng nam và nữ!")
+                    except Exception as exc:
+                        st.error(f"Không tạo được audio: {exc}")
 
-print("\nDa luu kich ban:")
-print(script_path)
+        audio_files = st.session_state.get("audio_files", {})
+        if audio_files:
+            st.subheader("4. Nghe thử và tải audio")
+            cols = st.columns(2)
+            for col, gender in zip(cols, ["Nam", "Nữ"]):
+                with col:
+                    st.markdown(f"**Giọng {gender}**")
+                    st.audio(audio_files[gender], format="audio/mp3")
+                    st.download_button(
+                        f"⬇️ Tải MP3 giọng {gender.lower()}",
+                        data=audio_files[gender],
+                        file_name=f"tiktok_review_{gender.lower()}.mp3",
+                        mime="audio/mpeg",
+                        key=f"download_audio_{gender}",
+                        use_container_width=True,
+                    )
+            st.download_button(
+                "⬇️ Tải lời thoại (.txt)",
+                data=st.session_state.get("final_voiceover", "").encode("utf-8"),
+                file_name="tiktok_voiceover.txt",
+                mime="text/plain",
+                use_container_width=True,
+            )
 
-print("\nChon phien ban muon tao giong doc:")
-print("1. Phien ban hai huoc")
-print("2. Phien ban bat ngo")
-print("3. Phien ban review tu nhien")
+    st.divider()
+    st.caption(
+        "Lưu ý: AI hỗ trợ sáng tạo dựa trên dữ liệu bạn nhập. "
+        "Hãy kiểm tra lại giá, thông số, công dụng và nội dung quảng cáo trước khi đăng."
+    )
 
-version_choice = input("> ").strip()
-
-if version_choice not in ["1", "2", "3"]:
-print("Ban chua chon phien ban hop le.")
-return
-
-selected_script = extract_version(
-script,
-version_choice
-)
-
-print("\nAI dang bien tap loi thoai...")
-
-voiceover = extract_voiceover(selected_script)
-
-print("\nLOI THOAI AUDIO:")
-print(voiceover)
-
-print("\nDang tao hai giong doc nam va nu...")
-
-audio_files = generate_review_audio(voiceover)
-
-save_script(
-script,
-selected_script
-)
-
-print("\n" + "=" * 55)
-print("HOAN THANH TIKTOK AI AGENT")
-print("=" * 55)
-
-print("\nKICH BAN:")
-print(script_path)
-
-print("\nAUDIO GIỌNG NAM:")
-print(audio_files["nam"])
-
-print("\nAUDIO GIỌNG NU:")
-print(audio_files["nu"])
-
-print("\nTat ca tep da duoc luu trong thu muc outputs.")
-
-
-# =====================================================
-# 8. START APPLICATION
-# =====================================================
 
 if __name__ == "__main__":
-main()
+    main()
